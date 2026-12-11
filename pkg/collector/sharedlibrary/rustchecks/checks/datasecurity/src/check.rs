@@ -123,6 +123,7 @@ fn run_scan(scanner: &Scanner, sub_task: &SubTask) -> Result<ScanOutcome> {
 #[cfg(test)]
 mod tests {
     use prost::Message;
+    use shlib_core::LogLevel;
     use shlib_core::stubs::AggregatorStub;
 
     use crate::backend::{ScanData, ScannedColumn, mock};
@@ -280,6 +281,41 @@ scan_data:
                 }],
                 ..Default::default()
             }
+        );
+    }
+
+    /// Messages the check logged at warning level.
+    fn warning_logs(aggregator: &AggregatorStub) -> Vec<String> {
+        aggregator
+            .logs()
+            .into_iter()
+            .filter(|log| log.level == LogLevel::Warn as i32)
+            .map(|log| log.message)
+            .collect()
+    }
+
+    /// Task metadata of the single sds-result payload the check emitted.
+    fn emitted_task_metadata(aggregator: &AggregatorStub) -> ScanTaskMetadata {
+        let events = aggregator.event_platform_events();
+        assert_eq!(events.len(), 1);
+        let payload =
+            SdsResultPayload::decode(events[0].raw_event.as_slice()).expect("payload decodes");
+        payload.scan_results[0]
+            .scan_metadata
+            .as_ref()
+            .and_then(|m| m.scan_task_metadata.clone())
+            .expect("task metadata")
+    }
+
+    #[test]
+    fn logs_no_warning_when_the_engine_reports_none() {
+        let aggregator = AggregatorStub::new();
+        check(&aggregator.agent_check("{}", INSTANCE)).expect("check run failed");
+
+        assert!(warning_logs(&aggregator).is_empty());
+        assert_eq!(
+            emitted_task_metadata(&aggregator).status,
+            Status::Success as i32
         );
     }
 }
