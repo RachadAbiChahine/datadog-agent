@@ -1,0 +1,11 @@
+---
+enhancements:
+  - |
+    The data security check now logs a warning when the Postgres role it
+    scans with is a superuser, or can use one of the predefined roles
+    ``pg_checkpoint``, ``pg_execute_server_program``, ``pg_maintain``,
+    ``pg_read_server_files``, ``pg_signal_autovacuum_worker``,
+    ``pg_signal_backend`` or ``pg_write_server_files``. The check runs its
+    queries in read-only mode, but read-only mode does not restrict these
+    privileges. To remove the warning, scan with a role that can only read
+    the scanned tables. Scan results are unchanged.

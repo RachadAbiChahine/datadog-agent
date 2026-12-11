@@ -62,9 +62,18 @@ fn run_sub_task(
 
     let started_at = SystemTime::now();
     let started = Instant::now();
+    let mut warnings = Vec::new();
+    let result = run_scan(scanner, sub_task, &mut warnings);
+    // Warnings do not change the scan result; they are logged whether it succeeded or not.
+    for warning in &warnings {
+        check.log(
+            LogLevel::Warn,
+            &format!("datasecurity: sub task {}: {warning}", sub_task.sub_task_id),
+        );
+    }
     // A sub task failure is reported inside the payload (status=ERROR) rather
     // than aborting the check, so every sub task produces exactly one event.
-    let (status, failure_reason, outcome) = match run_scan(scanner, sub_task) {
+    let (status, failure_reason, outcome) = match result {
         Ok(outcome) => {
             check.log(
                 LogLevel::Info,
@@ -109,8 +118,12 @@ fn run_sub_task(
 
 /// Fetches the sub task's data and scans it, returning the matches and the
 /// scanned-table statistics.
-fn run_scan(scanner: &Scanner, sub_task: &SubTask) -> Result<ScanOutcome> {
-    let mut data = backend::fetch_data(sub_task).context("fetching sub task data")?;
+fn run_scan(
+    scanner: &Scanner,
+    sub_task: &SubTask,
+    warnings: &mut Vec<String>,
+) -> Result<ScanOutcome> {
+    let mut data = backend::fetch_data(sub_task, warnings).context("fetching sub task data")?;
     let scanned_row_count = data.rows.len() as i64;
     let matches = scanner.scan(&mut data).context("scanning sub task data")?;
     Ok(ScanOutcome {
@@ -305,6 +318,42 @@ scan_data:
             .as_ref()
             .and_then(|m| m.scan_task_metadata.clone())
             .expect("task metadata")
+    }
+
+    #[test]
+    fn logs_engine_warnings_and_keeps_the_scan_result() {
+        mock::set_warnings(vec!["the role is privileged".to_string()]);
+
+        let aggregator = AggregatorStub::new();
+        check(&aggregator.agent_check("{}", INSTANCE)).expect("check run failed");
+
+        assert_eq!(
+            warning_logs(&aggregator),
+            vec!["datasecurity: sub task sub-1: the role is privileged"]
+        );
+        let metadata = emitted_task_metadata(&aggregator);
+        assert_eq!(metadata.status, Status::Success as i32);
+        assert_eq!(metadata.failure_reason, None);
+    }
+
+    #[test]
+    fn logs_engine_warnings_when_the_scan_fails() {
+        mock::set_warnings(vec!["the role is privileged".to_string()]);
+        mock::set_error(Some("query failed".to_string()));
+
+        let aggregator = AggregatorStub::new();
+        check(&aggregator.agent_check("{}", INSTANCE)).expect("check run failed");
+
+        assert_eq!(
+            warning_logs(&aggregator),
+            vec!["datasecurity: sub task sub-1: the role is privileged"]
+        );
+        let metadata = emitted_task_metadata(&aggregator);
+        assert_eq!(metadata.status, Status::Error as i32);
+        assert_eq!(
+            metadata.failure_reason.as_deref(),
+            Some("fetching sub task data: query failed")
+        );
     }
 
     #[test]

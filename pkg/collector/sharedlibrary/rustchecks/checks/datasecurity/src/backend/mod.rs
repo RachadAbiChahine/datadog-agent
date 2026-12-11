@@ -38,8 +38,9 @@ pub struct ScanData {
 pub trait ScanEngine: Sync {
     /// Engine name, matched against the sub task platform.
     fn name(&self) -> &'static str;
-    /// Runs the sub task's query and returns its columns and rows.
-    fn fetch_data(&self, sub_task: &SubTask) -> Result<ScanData>;
+    /// Runs the sub task's query and returns its columns and rows. Problems that
+    /// do not stop the scan are appended to `warnings`, even when it fails.
+    fn fetch_data(&self, sub_task: &SubTask, warnings: &mut Vec<String>) -> Result<ScanData>;
 }
 
 /// Compiled engines. Add a new engine here behind its `engine-*` feature.
@@ -63,8 +64,8 @@ fn engine_for(platform: &str) -> Result<&'static dyn ScanEngine> {
 }
 
 /// Runs the sub task on the engine selected by its entity platform.
-pub fn fetch_data(sub_task: &SubTask) -> Result<ScanData> {
-    engine_for(&sub_task.entity.platform)?.fetch_data(sub_task)
+pub fn fetch_data(sub_task: &SubTask, warnings: &mut Vec<String>) -> Result<ScanData> {
+    engine_for(&sub_task.entity.platform)?.fetch_data(sub_task, warnings)
 }
 
 #[cfg(all(test, feature = "engine-postgres"))]
